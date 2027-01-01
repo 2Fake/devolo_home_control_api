@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import requests
 from zeroconf import ServiceBrowser, ServiceStateChange, Zeroconf
 
-from devolo_home_control_api.exceptions import GatewayOfflineError
+from devolo_home_control_api.exceptions import GatewayOfflineError, GatewayUnreachableError
 
 from .mprm_websocket import MprmWebsocket
 
@@ -46,7 +46,7 @@ class Mprm(MprmWebsocket, ABC):
             self.get_remote_session()
         else:
             self._logger.error("Cannot connect to gateway. No gateway found in LAN and external access is not possible.")
-            raise ConnectionError("Cannot connect to gateway.")  # noqa: TRY003
+            raise GatewayUnreachableError
 
     def detect_gateway_in_lan(self) -> str:
         """
@@ -81,8 +81,7 @@ class Mprm(MprmWebsocket, ABC):
             connection = self._session.get(
                 f"{self._url}/dhlp/portal/full", auth=(self.gateway.local_user, self.gateway.local_passkey), timeout=5
             )
-
-        except (requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError, requests.exceptions.ReadTimeout):
+        except requests.exceptions.RequestException:
             self._logger.error("Could not connect to the gateway locally.")
             self._logger.debug(sys.exc_info())
             raise GatewayOfflineError from None
@@ -96,7 +95,12 @@ class Mprm(MprmWebsocket, ABC):
         token_url = connection.json()["link"]
         self._logger.debug("Got a token URL: %s", token_url)
 
-        self._session.get(token_url)
+        try:
+            self._session.get(token_url, timeout=5)
+        except requests.exceptions.RequestException:
+            self._logger.error("Could not connect to the gateway locally.")
+            self._logger.debug(sys.exc_info())
+            raise GatewayOfflineError from None
         return True
 
     def get_remote_session(self) -> bool:
@@ -109,7 +113,7 @@ class Mprm(MprmWebsocket, ABC):
             url = urlsplit(self._session.get(self.gateway.full_url, timeout=15).url)
             self._url = f"{url.scheme}://{url.netloc}"
             self._logger.debug("Session URL set to '%s'", self._url)
-        except JSONDecodeError:
+        except (JSONDecodeError, requests.exceptions.RequestException):
             self._logger.error("Could not connect to the gateway remotely.")
             self._logger.debug(sys.exc_info())
             raise GatewayOfflineError from None

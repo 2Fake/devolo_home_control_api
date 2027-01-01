@@ -3,7 +3,6 @@ import logging
 from unittest.mock import patch
 
 import pytest
-import requests
 from requests_mock import Mocker
 
 from devolo_home_control_api.exceptions import GatewayOfflineError
@@ -45,14 +44,33 @@ def test_websocket_breakdown(local_gateway: HomeControl) -> None:
         wraps=local_gateway.websocket_connect,
     ) as websocket_connect, patch(
         "devolo_home_control_api.backend.mprm.Mprm.get_local_session",
-        side_effect=[GatewayOfflineError, requests.exceptions.ConnectTimeout, True],
+        side_effect=[GatewayOfflineError, True],
     ) as get_local_session, patch(
         "devolo_home_control_api.backend.mprm.Mprm.detect_gateway_in_lan",
     ) as detect_gateway_in_lan, patch(
         "devolo_home_control_api.backend.mprm_websocket.sleep",
     ):
         WEBSOCKET.error()
-        assert get_local_session.call_count == 3
+        assert get_local_session.call_count == 2
+        websocket_connect.assert_called_once()
+        detect_gateway_in_lan.assert_not_called()
+
+
+def test_websocket_breakdown_remote(remote_gateway: HomeControl) -> None:
+    """Test looking for a local gateway if the remote connection cannot be reestablished."""
+    with patch(
+        "devolo_home_control_api.backend.mprm_websocket.MprmWebsocket.websocket_connect",
+        wraps=remote_gateway.websocket_connect,
+    ) as websocket_connect, patch(
+        "devolo_home_control_api.backend.mprm.Mprm.get_remote_session",
+        side_effect=[GatewayOfflineError, True],
+    ) as get_remote_session, patch(
+        "devolo_home_control_api.backend.mprm.Mprm.detect_gateway_in_lan",
+    ) as detect_gateway_in_lan, patch(
+        "devolo_home_control_api.backend.mprm_websocket.sleep",
+    ):
+        WEBSOCKET.error()
+        assert get_remote_session.call_count == 2
         websocket_connect.assert_called_once()
         detect_gateway_in_lan.assert_called_once()
 

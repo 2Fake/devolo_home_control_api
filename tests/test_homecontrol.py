@@ -10,7 +10,7 @@ from dateutil import tz
 from requests_mock import Mocker
 from syrupy.assertion import SnapshotAssertion
 
-from devolo_home_control_api.exceptions import GatewayOfflineError
+from devolo_home_control_api.exceptions import GatewayOfflineError, GatewayUnreachableError
 from devolo_home_control_api.homecontrol import HomeControl
 from devolo_home_control_api.mydevolo import Mydevolo
 
@@ -18,6 +18,7 @@ from . import (
     GATEWAY_DETAILS_URL,
     GATEWAY_FULLURL,
     GATEWAY_STATUS_URL,
+    HOMECONTROL_URL,
     MAINTENANCE_URL,
     STANDARD_TIMEZONE_URL,
     UUID_URL,
@@ -60,6 +61,17 @@ def test_setup_local_gateway_offline(mydevolo: Mydevolo, gateway_id: str, gatewa
         HomeControl(gateway_id, mydevolo)
 
 
+@pytest.mark.usefixtures("local_gateway")
+def test_setup_local_token_url_unreachable(
+    mydevolo: Mydevolo, gateway_id: str, gateway_ip: str, requests_mock: Mocker
+) -> None:
+    """Test setup failure when the connection breaks while establishing the session."""
+    token_url = f"http://{gateway_ip}/dhlp/portal/full/?token=54e8c82fc921ee7e&"
+    requests_mock.get(token_url, exc=requests.exceptions.ConnectionError)
+    with pytest.raises(GatewayOfflineError):
+        HomeControl(gateway_id, mydevolo)
+
+
 @pytest.mark.skipif(sys.version_info < (3, 8), reason="Tests with snapshots need at least Python 3.8")
 @pytest.mark.freeze_time("2023-04-28T08:00:00")
 def test_setup_remote(remote_gateway: HomeControl, snapshot: SnapshotAssertion) -> None:
@@ -77,17 +89,25 @@ def test_setup_remote_gateway_offline(mydevolo: Mydevolo, gateway_id: str, reque
 
 
 @pytest.mark.usefixtures("remote_gateway")
+def test_setup_remote_unreachable(mydevolo: Mydevolo, gateway_id: str, requests_mock: Mocker) -> None:
+    """Test setup failure when the remote portal is unreachable."""
+    requests_mock.get(f"{HOMECONTROL_URL}/dhp/portal/fullLogin/", exc=requests.exceptions.ConnectionError)
+    with pytest.raises(GatewayOfflineError):
+        HomeControl(gateway_id, mydevolo)
+
+
+@pytest.mark.usefixtures("remote_gateway")
 def test_setup_remote_maintenance(mydevolo: Mydevolo, gateway_id: str, requests_mock: Mocker) -> None:
     """Test failing setup remotely while mydevolo is in maintenance mode."""
     requests_mock.get(MAINTENANCE_URL, json={"state": "off"})
-    with pytest.raises(ConnectionError):
+    with pytest.raises(GatewayUnreachableError):
         HomeControl(gateway_id, mydevolo)
 
 
 @pytest.mark.usefixtures("remote_gateway", "disable_external_access")
 def test_setup_remote_external_access(mydevolo: Mydevolo, gateway_id: str) -> None:
     """Test failing setup remotely while external access is prohibited."""
-    with pytest.raises(ConnectionError):
+    with pytest.raises(GatewayUnreachableError):
         HomeControl(gateway_id, mydevolo)
 
 

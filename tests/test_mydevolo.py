@@ -3,10 +3,17 @@ import sys
 from http import HTTPStatus
 
 import pytest
+import requests
 from requests_mock import Mocker
 from syrupy.assertion import SnapshotAssertion
 
-from devolo_home_control_api.exceptions import GatewayOfflineError, WrongUrlError
+from devolo_home_control_api.exceptions import (
+    GatewayOfflineError,
+    GatewayUnreachableError,
+    HomeControlConnectionError,
+    MydevoloUnreachableError,
+    WrongUrlError,
+)
 from devolo_home_control_api.mydevolo import Mydevolo
 
 from . import GATEWAY_DETAILS_URL, GATEWAY_FULLURL, GATEWAY_STATUS_URL, MAINTENANCE_URL, UUID_URL, ZWAVE_PRODUCTS_URL
@@ -82,3 +89,30 @@ def test_get_uuid(mydevolo: Mydevolo, snapshot: SnapshotAssertion) -> None:
     """Test getting user's UUID."""
     uuid = mydevolo.uuid()
     assert uuid == snapshot
+
+
+@pytest.mark.parametrize(
+    "error",
+    [requests.exceptions.ConnectionError, requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout],
+)
+def test_unreachable(mydevolo: Mydevolo, requests_mock: Mocker, error: type[Exception]) -> None:
+    """Test translating connection problems."""
+    requests_mock.get(UUID_URL, exc=error)
+    with pytest.raises(MydevoloUnreachableError) as exc_info:
+        mydevolo.credentials_valid()
+    assert isinstance(exc_info.value.__cause__, error)
+
+
+@pytest.mark.parametrize("status_code", [HTTPStatus.INTERNAL_SERVER_ERROR, HTTPStatus.BAD_GATEWAY])
+def test_unexpected_status_code(mydevolo: Mydevolo, requests_mock: Mocker, status_code: HTTPStatus) -> None:
+    """Test handling unexpected status codes."""
+    requests_mock.get(MAINTENANCE_URL, status_code=status_code, text="<html></html>")
+    with pytest.raises(MydevoloUnreachableError):
+        mydevolo.maintenance()
+
+
+@pytest.mark.parametrize("error", [GatewayOfflineError, GatewayUnreachableError, MydevoloUnreachableError])
+def test_common_parent(error: type[Exception]) -> None:
+    """Test that connection problems can be handled by catching one exception."""
+    assert issubclass(error, HomeControlConnectionError)
+    assert issubclass(error, ConnectionError)

@@ -8,9 +8,7 @@ from time import sleep, time
 from types import TracebackType
 from typing import Any
 
-import requests
 import websocket
-from urllib3.connection import ConnectTimeoutError
 
 from devolo_home_control_api.exceptions import GatewayOfflineError
 
@@ -176,10 +174,10 @@ class MprmWebsocket(MprmRest, ABC):
         try:
             self._logger.info("Trying to reconnect to the websocket.")
             self._reachable = self.get_local_session() if self._local_ip else self.get_remote_session()
-        except (ConnectTimeoutError, GatewayOfflineError):
+        except GatewayOfflineError:
             self._logger.info("Sleeping for %s seconds.", sleep_interval)
-            sleep(sleep_interval)
-        except (requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError, requests.exceptions.ReadTimeout):
-            self._logger.info("Sleeping for %s seconds.", sleep_interval)
-            sleep(sleep_interval - 3)  # mDNS browsing will take up tp 3 seconds by itself
-            self.detect_gateway_in_lan()
+            if self._local_ip:
+                sleep(sleep_interval)
+            else:
+                sleep(sleep_interval - 3)  # mDNS browsing will take up to 3 seconds by itself
+                self.detect_gateway_in_lan()
