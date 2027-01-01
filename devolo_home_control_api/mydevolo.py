@@ -9,8 +9,7 @@ from typing import Any
 import requests
 
 from . import __version__
-from .exceptions.gateway import GatewayOfflineError
-from .exceptions.general import WrongCredentialsError, WrongUrlError
+from .exceptions import GatewayOfflineError, MydevoloUnreachableError, WrongCredentialsError, WrongUrlError
 
 
 class Mydevolo:
@@ -153,7 +152,11 @@ class Mydevolo:
     def _call(self, url: str) -> dict[str, Any]:
         """Make a call to any entry point with the user's context."""
         headers = {"content-type": "application/json", "User-Agent": f"devolo_home_control_api/{__version__}"}
-        responds = requests.get(url, auth=(self._user, self._password), headers=headers, timeout=60)
+        try:
+            responds = requests.get(url, auth=(self._user, self._password), headers=headers, timeout=60)
+        except requests.exceptions.RequestException as err:
+            self._logger.debug("Could not connect to my devolo: %s", err)
+            raise MydevoloUnreachableError from err
 
         if responds.status_code == HTTPStatus.FORBIDDEN:
             self._logger.error("Could not get full URL. Wrong username or password?")
@@ -164,5 +167,8 @@ class Mydevolo:
             # mydevolo sends a 503, if the gateway is offline
             self._logger.debug("The requested gateway seems to be offline.")
             raise GatewayOfflineError
+        if not responds.ok:
+            self._logger.debug("my devolo answered with unexpected status code %s.", responds.status_code)
+            raise MydevoloUnreachableError
 
         return responds.json()

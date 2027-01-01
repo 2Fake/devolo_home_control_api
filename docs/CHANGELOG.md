@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.20.0] - 2027/01/01
+
+### Added
+
+- New exception HomeControlConnectionError as common parent of all connection related exceptions
+- New exception GatewayUnreachableError, if neither a local nor a remote connection to the gateway is possible
+- New exception MydevoloUnreachableError, if my devolo cannot be reached or answers with an unexpected status code
+
+### Changed
+
+- **BREAKING**: Connection problems with my devolo now throw a MydevoloUnreachableError instead of exceptions of the requests library
+- GatewayOfflineError now inherits from HomeControlConnectionError
+- If neither a local nor a remote connection is possible, a GatewayUnreachableError is thrown. It is still a ConnectionError
+
+### Fixed
+
+- Connection problems while establishing a local or remote session now throw a GatewayOfflineError instead of exceptions of the requests library
+- Establishing a local session no longer blocks forever, if the gateway stops responding
+
 ## [v0.19.1] - 2025/11/06
 
 ### Changed
